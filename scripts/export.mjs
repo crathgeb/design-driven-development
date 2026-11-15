@@ -6,7 +6,9 @@
 // Default <dir>: <product repo>/docs/design/<slug>/. Writes:
 //   index.html   a read-only board that opens from disk (the board UI with the data inlined)
 //   ui/          the board's CSS and JS
-//   mocks/, kit/, assets/, theme.css   copies (absolute /kit/, /assets/, /mocks/, /theme.css links made relative)
+//   mocks/, kit/, assets/, theme.css   copies (absolute /kit/, /assets/, /mocks/, /theme.css links made relative;
+//                each mock's <ddd-component> tags replaced by the components, so it opens from disk)
+//   components/  the component library, as written
 //   board.json, notes.json
 //   spec.md      a skeleton with every flow, screen and state and its intent, for Claude to fill in
 //                (spec.skeleton.md instead when spec.md already exists, so Claude's text is kept)
@@ -17,6 +19,7 @@ import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { boardDevices, describeDevice, deviceText, resolveDevice, sameDevice } from '../lib/devices.mjs';
+import { expandComponents } from '../lib/components.mjs';
 import { describeMark, loadJobs } from '../lib/jobs.mjs';
 import { loadBoard, loadNotes, loadProject, logEvent, paths, PLUGIN_ROOT, resolveProject } from '../lib/project.mjs';
 import { shoot } from './shoot.mjs';
@@ -106,7 +109,8 @@ export async function exportProject({ dir, out = null, shots = true }) {
   const notes = loadNotes(dir);
   const jobs = loadJobs(dir).filter((j) => j.status === 'done');
 
-  const mocks = copyTree(paths(dir).mocks, join(dest, 'mocks'), relativize);
+  const mocks = copyTree(paths(dir).mocks, join(dest, 'mocks'), (html) => relativize(expandComponents(html, dir)));
+  copyTree(paths(dir).components, join(dest, 'components'));
   copyTree(join(PLUGIN_ROOT, 'kit'), join(dest, 'kit'));
   copyTree(paths(dir).assets, join(dest, 'assets'));
   // Every mock links the theme; an export without one still gets the file, so the link resolves.

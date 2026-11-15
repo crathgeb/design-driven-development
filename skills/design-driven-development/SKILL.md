@@ -19,7 +19,7 @@ When run as `/design-driven-development <name>`: if this repo has a project with
 - **Decide the device** before you create it, from the product, not by habit: a web app, dashboard, admin tool or marketing site → `desktop` (1440×900; `laptop` 1280×800 when the product targets smaller laptops); an iOS or Android app → `phone`; an iPad app → `tablet`; a kiosk, TV or embedded screen → its size (`1920x1080`). Look at the repo (React Native/Expo/Swift/Kotlin → phone; a web framework with pages and layouts → desktop). Ask only if it's genuinely unclear (a web app used mostly on phones?), in the same message as your other questions.
 - **New:** `node "${CLAUDE_PLUGIN_ROOT}/scripts/ddd.mjs" init "<name>" --goal "<the design question, one line>" --device <desktop|laptop|tablet|phone|WxH>`. It prints the project folder (`~/.design-driven-development/projects/<repo>/<slug>/`). Name the project after the question ("Threads for broad Questions"), not the feature. If it prints a note about `~/.design-first-spec` (the plugin's old name), pass it on to the author once. To change the device later: `ddd.mjs set-device <project> <device>`.
 - **Responsive designs:** keep the project's device for most states and give a screen or a state its own: `board.mjs add-state --screen overview --id phone --title "On a phone" --device phone`. A state's device beats its screen's, which beats the project's.
-- **Resume:** `ddd.mjs list` shows this repo's projects; `ddd.mjs path <slug>` prints one's folder. Read its `board.json` and `notes.json`, then go to step 4. Don't re-author a board that exists.
+- **Resume:** `ddd.mjs list` shows this repo's projects; `ddd.mjs path <slug>` prints one's folder. Read its `board.json` and `notes.json`, then go to step 4. Don't re-author a board that exists. A board from before the component library (an empty `components/`) keeps working; offer once to extract its shared pieces (nav, headers, cards) into components, as in step 3.3.
 
 ## 2. Understand the experience
 
@@ -35,7 +35,8 @@ Ask only what blocks the first board, in one short message. Everything else, dec
 
 1. **Outline it.** Flows (what the user goes through) → screens (places in the app) → states (each look of a screen). Cover the nuances of state, not just the happy path: empty, first-time vs returning, partial, in progress, error, long content, keyboard up, offline, done. Aim for 10–20 states on a first board. If the author is choosing between designs, add the alternative as its own clearly labelled screen.
 2. **Pick the cast.** One user, one set of content, used on every screen (authoring.md, "The cast"). Write it down before you delegate, so every worker uses the same.
-3. **Write the board** with `board.mjs` (never edit `board.json` by hand while a server runs):
+3. **Build the component library first.** From the outline, list what more than one screen shows: the app shell or nav, the top bar or tab bar, page headers, the cards, list rows and empty states that repeat. Write each as `components/<name>.html` in the project folder (authoring.md, "Shared components": one root element, a comment naming its attributes, kit classes and theme variables), with attributes for what differs per screen (`active`, a title, a count). Then add a **Component library** flow so the author can see and mark them: `add-flow --id components --title "Component library"`, one screen per component (`--id component-<name>`), each with a state or two whose mock shows the component alone (and its variants) through `<ddd-component>`. Every screen mock is then composed from them, so a fix to the nav is made once and every screen follows. Workers don't create shared pieces in parallel: you write the library before you delegate.
+4. **Write the board** with `board.mjs` (never edit `board.json` by hand while a server runs):
    ```bash
    B="node ${CLAUDE_PLUGIN_ROOT}/scripts/board.mjs <project>"
    $B add-flow --id build-thread --title "Build a Thread" --intent "Why this flow exists."
@@ -45,9 +46,10 @@ Ask only what blocks the first board, in one short message. Everything else, dec
    $B show
    ```
    Every flow, screen and state gets an **intent**: the why, and what it decides. It's what the author reads beside the mock and what export turns into the spec.
-4. **Write the mocks**, one file per state at `mocks/<screen-id>--<state-id>.html`, from the template for the state's device and the kit (`${CLAUDE_PLUGIN_ROOT}/kit/README.md`): `templates/mock.html` for a phone, `templates/mock-tablet.html` for a tablet, `templates/mock-desktop.html` for a laptop or desktop (it links `kit/desktop.css`: app shell, tables, forms, menus, dialogs).
-   - **Big boards** (more than about 6 states): start a background subagent per screen, all at once. Brief each with the project folder, its screen and states with their intents and devices (size and template), the cast, the path of `theme.css` (use its variables, don't edit it), and "Follow `<abs path>/authoring.md`. Write only these files. End with `SUMMARY:`". Write one screen yourself first if you can, so workers have a model to match.
-5. **Look at them.** `node "${CLAUDE_PLUGIN_ROOT}/scripts/shoot.mjs" <project>` writes a PNG of each state (needs playwright-core; it says so if it's missing). Each PNG is the state's device viewport. Read them and fix what's off: overflow past the device's width or important content below its height, clipped text, a desktop page that's a stretched phone layout, a state that doesn't show what its intent says, sample data that disagrees between screens.
+5. **Write the mocks**, one file per state at `mocks/<screen-id>--<state-id>.html`, from the template for the state's device and the kit (`${CLAUDE_PLUGIN_ROOT}/kit/README.md`): `templates/mock.html` for a phone, `templates/mock-tablet.html` for a tablet, `templates/mock-desktop.html` for a laptop or desktop (it links `kit/desktop.css`: app shell, tables, forms, menus, dialogs).
+   - Compose them from the library: `<ddd-component name="…">` for every shared piece, never a copy of its markup.
+   - **Big boards** (more than about 6 states): start a background subagent per screen, all at once. Brief each with the project folder, its screen and states with their intents and devices (size and template), the cast, the path of `theme.css` (use its variables, don't edit it), the components to use (`board.mjs <project> components`), and "Follow `<abs path>/authoring.md`. Write only these files. End with `SUMMARY:`". Write one screen yourself first if you can, so workers have a model to match.
+6. **Look at them.** `node "${CLAUDE_PLUGIN_ROOT}/scripts/shoot.mjs" <project>` writes a PNG of each state (needs playwright-core; it says so if it's missing). Each PNG is the state's device viewport. Read them and fix what's off: overflow past the device's width or important content below its height, clipped text, a desktop page that's a stretched phone layout, a state that doesn't show what its intent says, sample data that disagrees between screens.
 
 ## 4. Serve and connect
 
@@ -60,8 +62,8 @@ Ask only what blocks the first board, in one short message. Everything else, dec
    While it runs, the board shows **Claude connected**. **Re-arm** the same Monitor whenever it expires, as long as the author is still working on the board. Jobs sent while nobody listened are offered as soon as you reconnect.
 3. **Tell the author** the URL and how it works, in four lines:
    - Click a state to focus it; draw with Pin (P), Box (B), Ellipse (E), Arrow (A) or Pen (D), and type a note for each mark. **F** makes it full screen (just the state, and a toolbar you can drag anywhere).
-   - Write your own context for a screen or state in its note; Claude's intent is beside it.
-   - **Send to Claude** hands over every open mark (one job per screen); **Ask Claude…** asks for anything else, for one screen, a flow, or the whole app ("make it feel warmer"). The sidebar (`[`) lists every flow and screen; **Whole app** in it holds the design direction for every screen.
+   - Write your own context for a screen or state in its note; Claude's intent is beside it. The trash button on a state (or **Remove screen**) flags what you don't need; it's removed when you send.
+   - **Send to Claude** hands over every open mark (one job per screen); **Ask Claude…** asks for anything else, for one screen, a flow, or the whole app ("make it feel warmer"); each screen and flow on the board has its own "Ask about this…". The sidebar (`[`) lists every flow and screen; **Whole app** in it holds the design direction for every screen.
    - Keep looking: screens reload as Claude changes them. When it's right, **Export** sends "export the spec" (add what else you want from the handoff, like epics and stories), or say it here.
 
 ## 5. Work jobs as they arrive
@@ -71,7 +73,7 @@ Each listener line is an event:
 | Line | What to do |
 |---|---|
 | `connected to "<name>" … (n jobs waiting)` | Nothing; the waiting jobs follow, one line each. |
-| `job <id> on "<screen>" (n marks, m asks). Run …` | Work it, as below. |
+| `job <id> on "<screen>" (n marks, m asks). Run …` | Work it, as below. Its marks may be removal flags, or on shared components: the pack tells the subagent what to do. |
 | `the author asked "<text>" …` | Work it, as below. |
 | `whole-app job <id>: …` / `flow job on "<flow>" <id>: …` | Work it, as below: the same three steps. Its subagent changes `theme.css` first, then only the mocks that must change, and may split big edits by flow across its own subagents (the pack says how). |
 | `export job <id>: the author asked "<text>" …` | Work it, as below: the author pressed Export on the board. Its pack says how to run `export.mjs`, write `spec.md`, and whatever else the request asks for (step 6 is the same work). Pass the summary's folder and files on to the author. |
@@ -99,4 +101,4 @@ When the author says "export the spec" here. (Export on the board sends an **exp
 
 ## Done means
 
-The board covers the experience with every state's mock rendered and checked, every flow, screen and state has an intent, you're connected while the author works, and every job offered so far has been claimed and reported. After an export, `spec.md` is written, not left a skeleton.
+The board covers the experience with every state's mock rendered and checked and composed from the component library, every flow, screen and state has an intent, you're connected while the author works, and every job offered so far has been claimed and reported. After an export, `spec.md` is written, not left a skeleton.

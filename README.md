@@ -9,12 +9,13 @@ Claude writes HTML mocks of every screen and state onto a board in your browser;
 
 ## What it does
 
-Describe what you want ("let's design how onboarding works", "mock up the settings screen"). Claude writes **mocks**: static HTML screens for the product's **device** (a phone, a tablet, a desktop web app, or any size), one file per **state**, with realistic sample data in your product's language and look. They're laid out on a **board**, every flow, screen and state side by side, each with Claude's **intent** beside it: why it looks like this and what it decides.
+Describe what you want ("let's design how onboarding works", "mock up the settings screen"). Claude writes **mocks**: static HTML screens for the product's **device** (a phone, a tablet, a desktop web app, or any size), one file per **state**, with realistic sample data in your product's language and look. They're laid out on a **board**: each flow a section, its screens one under another, each screen's states side by side, with Claude's **intent** beside each: why it looks like this and what it decides. Every screen is composed from a **component library** Claude writes first (the nav, the bars, the cards that repeat), so a change to the nav is made once and every screen follows.
 
 You mark them up:
 - **draw** pins, boxes, ellipses, arrows and freehand on any state, each with a note;
 - **write** your own context for a screen or a state;
-- **ask** for anything else ("add a state where nothing is saved yet");
+- **ask** for anything else, about one screen or anywhere ("add a state where nothing is saved yet");
+- **flag** a state or a whole screen you don't need, and it's removed when you send;
 - **ask for the whole app or a flow** ("make it feel warmer", "try a bolder type scale", "rename Drill to Practice everywhere"), and write a **design direction** every such request carries.
 
 Press **Send to Claude**. Each screen with marks becomes a job, a background subagent revises it, and the board reloads the mocks as they change while you keep looking. Press **F** on a state to see it full screen, with a toolbar you can drag anywhere, and keep marking it up. When the experience is right, press **Export** and send "export the spec" (add anything else you want from the handoff, like "…and break the work into epics and stories"), or say it to Claude.
@@ -41,7 +42,7 @@ or just ask: "mock up the settings screen", "let's design the checkout experienc
 ## The loop
 
 1. **Claude reads** the conversation and your repo (README, glossary, product plan, existing screens) and asks only what blocks a first board.
-2. **Claude authors the board**: flows → screens → states, covering the hard states (empty, first-time, error, long content, keyboard up, offline…), with one sample cast across every screen. Big boards are written by parallel subagents, one screen each, all from the same kit.
+2. **Claude authors the board**: the component library first, then flows → screens → states composed from it, covering the hard states (empty, first-time, error, long content, keyboard up, offline…), with one sample cast across every screen. Big boards are written by parallel subagents, one screen each, all from the same kit.
 3. **Claude serves it and connects**: the board shows **Claude connected**.
 4. **You mark it up** and press **Send to Claude**. One job per screen; jobs on different screens run in parallel. Each job's context pack holds the screen, its states, your marks with the element each one points at, and the rules, so a fresh worker can act on it alone.
 5. **The board follows**: changed mocks reload with a highlight, the Activity list shows each job's summary, and the files a job changed are kept in `history/` first.
@@ -71,6 +72,12 @@ node scripts/ddd.mjs set-device billing laptop                # change the proje
 node scripts/board.mjs billing add-state --screen overview --id phone --title "On a phone" --device phone
 node scripts/board.mjs billing update --screen overview --state phone --device inherit   # back to the default
 ```
+
+## Components
+
+Anything more than one screen shows (the app shell, the nav, the top bar, a card, a list row) is a component: `components/<name>.html` in the project, which a mock includes with `<ddd-component name="nav" active="inbox"></ddd-component>`. The server puts it in place before the page loads, and attributes adapt it to each screen (`{{active=inbox:on}}`, `{{title}}`, `{{children}}`). The board has a **Component library** flow where you can see and mark each component on its own.
+
+A mark that lands on a component is fixed in the component, so every screen that uses it changes: its job holds those screens until it's done. `node scripts/board.mjs <project> components` lists the library and who uses what. Export writes the mocks with their components in place.
 
 ## Whole-app and flow requests, and the theme
 
@@ -107,6 +114,7 @@ Projects live outside your repo until you export them:
   board.json     flows → screens → states, with intent
   notes.json     your notes, design direction, marks and asks
   mocks/         <screen>--<state>.html
+  components/    the component library: <name>.html, included by mocks
   assets/        images the mocks use
   jobs/          each job and its context pack
   history/       files as they were before each job changed them

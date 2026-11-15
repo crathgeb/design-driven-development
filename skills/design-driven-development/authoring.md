@@ -17,6 +17,36 @@ How a worker writes a mock for a design-driven-development board, or revises one
 - **Your own CSS:** only for what the kit lacks, in the mock's `<style>`, built on the kit's variables (`var(--surface)`, `var(--s3)`, `var(--r-lg)`). If another mock on the board already styles the same thing, copy its rules rather than inventing new ones.
 - **Not part of the product:** label alternatives and concept sketches with `.mock-label` ("Alternative B · not proposed") so no one mistakes them for the proposal.
 
+## Shared components
+
+Anything that appears on more than one screen lives once, in the project's **component library**, `<project>/components/<name>.html`, and mocks include it instead of copying it: the nav, the top bar, the tab bar, a page header, a card, a list row, an empty state, a dialog. When the author marks the nav on one screen, the fix goes in `components/nav.html` and every screen gets it.
+
+```html
+<!-- components/sidenav.html -->
+<!-- The app's side nav. Attributes: active (overview | items | settings), items-count. -->
+<nav class="sidenav">
+  <div class="sidenav-brand"><span class="logo">P</span>Product</div>
+  <a class="nav-item {{active=overview:on}}"><i class="icon i-home"></i>Overview</a>
+  <a class="nav-item {{active=items:on}}"><i class="icon i-list"></i>Items<span class="nav-end">{{items-count|24}}</span></a>
+  <a class="nav-item {{active=settings:on}}"><i class="icon i-gear"></i>Settings</a>
+</nav>
+```
+
+```html
+<!-- in a mock -->
+<div class="app">
+  <ddd-component name="sidenav" active="items"></ddd-component>
+  <div class="main">…</div>
+</div>
+```
+
+- **One root element** per component (a `<style>` block may come before it, built on kit variables). Start with a comment: what it is, and its attributes with their values.
+- **Attributes make it fit each screen:** `{{attr}}` is the value (`{{attr|default}}` with a default), `{{attr=value:text}}` gives `text` when the attribute is `value` (the active nav item, a selected tab), and `{{children}}` is whatever the mock puts between the tags (a page's own actions in a shared header).
+- Components can include other components. The server puts them in place before the page loads, so the page is still plain HTML, and the element gets `data-component="<name>"`: a mark on it says it's on a shared component. A misspelt name shows as a red dashed box.
+- **Use the library before writing markup.** `node <plugin>/scripts/board.mjs <project> components` lists what exists and who uses it. If a piece you need is in another mock but not a component yet, and your job lets you change that mock, make it a component and use it in both; otherwise make the component, use it in yours, and name the other screens in your summary.
+- **Changing a component changes every screen that uses it.** Make the change there when it's meant for all of them; when it's for one screen only, add an attribute. Read the component and the list of who uses it first, and keep every use working.
+- Keep the page's own content (its rows, its numbers, its copy) in the mock; components are the frame and the repeated parts.
+
 ## Devices
 
 Design for the state's device; never shrink a phone design onto a desktop or stretch one across it.
@@ -50,7 +80,7 @@ Every screen and state on the board has an intent: why it looks like this and wh
 
 ## Board changes
 
-Use `board.mjs`; never write `board.json` yourself (other workers are editing it at the same time).
+Use `board.mjs`; never write `board.json` yourself (other workers are editing it at the same time). Components are files, not board entries: write them in `components/` directly.
 
 ```sh
 node <plugin>/scripts/board.mjs <project> show
@@ -67,7 +97,9 @@ The context pack lists each mark: its number, its shape (pin, box, ellipse, arro
 - **Find what the mark points at** by its target selector and text first; the coordinates confirm where. An arrow points from one place to another: its head is the target. A box or ellipse covers an area: everything inside it. A mark with no note means "look at this": decide what's wrong there, or say in the intent that you couldn't tell.
 - **Every mark gets a response:** a change to the mock, or a reason in the intent.
 - **Respect the author's notes.** The screen and state notes are their context and decisions; follow them even when you'd design it differently, and say so in the intent if you think they should know something.
-- **Change only your screen's files** (and new states for it). If a mark implies a change on another screen ("this count should match the hub"), mention it in your summary instead.
+- **A mark on a shared component** (the pack says "inside the shared component `<name>`") is fixed in `components/<name>.html`, so every screen gets it. That's why the library exists.
+- **Change only your screen's files** (and new states for it, and the components it uses). If a mark implies a change on another screen ("this count should match the hub"), mention it in your summary instead.
+- **States flagged for removal** (a mark "REMOVE this state", or the whole screen): remove them from the board (`board.mjs … remove-state` / `remove-screen`) and delete their files; don't work their other marks. If another screen still leads there, say so in your summary.
 - **Never edit `notes.json`**, `jobs/`, `history/` or `server.json`. Don't start or stop servers; the board reloads changed files by itself.
 
 ## Requests for the whole app or a flow
@@ -75,6 +107,7 @@ The context pack lists each mark: its number, its shape (pin, box, ellipse, arro
 Some jobs aren't about one screen: "make it feel warmer", "try a bolder type scale", "rename Drill to Practice everywhere", "calmer Learn screens". Their pack lists every screen they cover.
 
 - **Theme first.** Most look-and-feel requests are a change to `theme.css`; prefer it to editing every mock. A flow request leaves `theme.css` alone (other flows share it).
+- **Components next.** A change to the nav, a header or a card goes in its component, once.
 - **Shared vocabulary.** A rename changes the board's titles and intents (board commands) and the words in every mock that shows them.
 - **Then only the mocks that must change**, and remove brand values they hard-code. More than ~8 mocks: split by flow across subagents, then verify.
 

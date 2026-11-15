@@ -3,7 +3,8 @@
      mocks/<screen-id>--<state-id>.html. Touch-sized controls from kit/mock.css (the status bar, nav bar,
      cards, lists, sheets), and kit/desktop.css for wider layouts (grids, the split view, tables); <html
      class="touch"> keeps the controls finger-sized. Links: /kit/mock.css, /kit/desktop.css, then /theme.css
-     (export rewrites them). The page scrolls as a whole: no position: fixed, no inner scrolling areas. -->
+     (export rewrites them). The page scrolls as a whole: no position: fixed, no inner scrolling areas. Shared pieces (nav, bars, headers, cards) come from the project's component library:
+     <ddd-component name="…"></ddd-component> (authoring.md, "Shared components"). -->
 <html lang="en" class="touch">
 <head>
 <meta charset="utf-8">

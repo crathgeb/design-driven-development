@@ -27,7 +27,8 @@
   const READ_ONLY = !!DATA;
   const CLIENT = Math.random().toString(36).slice(2, 10);
   const SVGNS = 'http://www.w3.org/2000/svg';
-  const SHAPES = { pin: 'Pin', box: 'Box', ellipse: 'Ellipse', arrow: 'Arrow', pen: 'Pen', note: 'Note' };
+  const SHAPES = { pin: 'Pin', box: 'Box', ellipse: 'Ellipse', arrow: 'Arrow', pen: 'Pen', note: 'Note', remove: 'Remove' };
+  const TRASH = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M7 7v3.5M9 7v3.5"/></svg>';
   const HINTS = {
     select: 'Click a mark to select it. Scroll the mock as usual.',
     pin: 'Click to drop a pin.',
@@ -187,10 +188,98 @@
   function jobScreens(j) {
     if (j.kind === 'app') return allScreenIds();
     if (j.kind === 'flow') return (findFlow(j.flow)?.screens || []).map((s) => s.id);
-    return j.screen ? [j.screen] : [];
+    return j.screen ? [j.screen, ...(j.covers || [])] : []; // and the screens sharing a component its marks are on
   }
   const isActive = (j) => j.status === 'running' || j.status === 'offered';
   const scopeOf = (a) => (['app', 'flow', 'screen', 'export'].includes(a.scope) ? a.scope : a.screen ? 'screen' : null);
+  // ---------- flagged for removal ----------
+  // The author flags a state (or a whole screen) they don't need: a mark with shape "remove" on the state
+  // (on every state, with whole: true, for a screen). It's sent with the screen's other marks, and the
+  // worker removes it from the board.
+  const removeMark = (screen, state) => marksOf(screen, state).find((m) => m.shape === 'remove' && m.status !== 'done') || null;
+  const screenFlagged = (screen) => {
+    const states = findScreen(screen)?.screen.states || [];
+    return states.length > 0 && states.every((st) => removeMark(screen, st.id)?.whole);
+  };
+  function newMark(screen, state, fields) {
+    const st = ensureState(screen, state);
+    const m = {
+      id: 'm_' + Math.random().toString(36).slice(2, 8),
+      n: nextN(screen, state),
+      shape: fields.shape,
+      x: r1(fields.x || 0),
+      y: r1(fields.y || 0),
+      w: r1(fields.w || 0),
+      h: r1(fields.h || 0),
+      points: (fields.points || []).map(([a, b]) => [r1(a), r1(b)]),
+      text: fields.text || '',
+      target: null,
+      status: 'open',
+      job: null,
+      createdAt: new Date().toISOString(),
+    };
+    if (fields.whole) m.whole = true;
+    st.marks.push(m);
+    return m;
+  }
+  /** Flag a state for removal, or take the flag back (only while it hasn't been sent). */
+  function flagState(screen, state) {
+    if (READ_ONLY) return;
+    const had = removeMark(screen, state);
+    if (had?.status === 'sent') return toast('Already with Claude');
+    const st = ensureState(screen, state);
+    if (had) st.marks = st.marks.filter((m) => m !== had);
+    else newMark(screen, state, { shape: 'remove', text: 'Remove this state: I don’t need it.' });
+    afterFlag();
+  }
+  /** Flag a whole screen (every state) for removal, or take it back. */
+  function flagScreen(screen) {
+    if (READ_ONLY) return;
+    const states = findScreen(screen)?.screen.states || [];
+    if (states.some((st) => removeMark(screen, st.id)?.status === 'sent')) return toast('Already with Claude');
+    const on = !screenFlagged(screen);
+    for (const st of states) {
+      const n = ensureState(screen, st.id);
+      n.marks = n.marks.filter((m) => !(m.shape === 'remove' && m.status !== 'done'));
+      if (on) newMark(screen, st.id, { shape: 'remove', whole: true, text: 'Remove this whole screen: I don’t need it.' });
+    }
+    afterFlag();
+  }
+  function afterFlag() {
+    save();
+    if (S.focus) renderMarks();
+    paintRemoval();
+    paintCounts();
+  }
+  /** Frames and screens flagged for removal look it; the buttons say what they'll do. */
+  function paintRemoval() {
+    for (const f of frames) f.el.classList.toggle('removing', !!removeMark(f.screen, f.state));
+    $$('#board .screen[data-screen]').forEach((sc) => {
+      const on = screenFlagged(sc.dataset.screen);
+      sc.classList.toggle('removing', on);
+      const b = $('.screen-remove', sc);
+      if (b) {
+        b.setAttribute('aria-pressed', String(on));
+        b.lastChild.textContent = on ? 'Keep screen' : 'Remove screen';
+        b.title = on ? 'Take back the flag: keep this screen' : 'Flag this whole screen for removal (sent with your marks)';
+      }
+    });
+    $$('#board .state-remove').forEach((b) => {
+      const on = !!removeMark(b.dataset.screen, b.dataset.state);
+      b.setAttribute('aria-pressed', String(on));
+      b.title = on ? 'Take back the flag: keep this state' : 'Flag this state for removal (sent with your marks)';
+    });
+    if (S.focus) {
+      const { screen, state } = S.focus;
+      const st = !!removeMark(screen, state);
+      const sc = screenFlagged(screen);
+      $('#flag-state').setAttribute('aria-pressed', String(st));
+      $('#flag-state').lastChild.textContent = st ? 'Keep this state' : 'Remove this state';
+      $('#flag-screen').setAttribute('aria-pressed', String(sc));
+      $('#flag-screen').lastChild.textContent = sc ? 'Keep this screen' : 'Remove this screen';
+    }
+  }
+
   const allStates = () => S.board.flows.flatMap((f) => (f.screens || []).flatMap((s) => (s.states || []).map((st) => ({ flow: f, screen: s, state: st }))));
 
   // ---------- saving notes ----------
@@ -281,7 +370,7 @@
     });
     iframe.style.width = `${dev.width}px`;
     iframe.style.height = `${dev.height}px`;
-    box.append(iframe, el('div', { class: 'working' }, el('span', { class: 'working-label' })));
+    box.append(iframe, el('div', { class: 'working' }, el('span', { class: 'working-label' })), el('div', { class: 'removal' }, el('span', { text: 'Flagged for removal' })));
     if (!interactive) box.append(el('div', { class: 'catch' }));
     p.append(box, el('span', { class: 'badge', hidden: true }));
     const rec = { file: state.file, el: p, iframe, screen: screen.id, state: state.id, dev, chrome };
@@ -370,10 +459,32 @@
       );
       for (const screen of flow.screens || []) {
         const states = el('div', { class: 'states' });
+        const flagBtn = (cls, data, label) => {
+          const b = el('button', { class: `btn small ghost ${cls}`, type: 'button', 'aria-pressed': 'false', ...data });
+          b.innerHTML = TRASH;
+          b.append(el('span', { text: label }));
+          return b;
+        };
         const head = el(
           'div',
           { class: 'screen-head' },
-          el('h3', { class: 'screen-title', 'data-t': `screen:${screen.id}:title` }),
+          el(
+            'div',
+            { class: 'screen-title-row' },
+            el('h3', { class: 'screen-title', 'data-t': `screen:${screen.id}:title` }),
+            READ_ONLY
+              ? null
+              : el(
+                  'div',
+                  { class: 'screen-actions' },
+                  el('button', { class: 'btn small ghost screen-ask', type: 'button', text: 'Ask about this screen…', title: 'Ask Claude for a change to this screen (all its states)', onclick: () => openApp(`screen:${screen.id}`) }),
+                  (() => {
+                    const b = flagBtn('screen-remove', {}, 'Remove screen');
+                    b.addEventListener('click', () => flagScreen(screen.id));
+                    return b;
+                  })(),
+                ),
+          ),
           el('p', { class: 'screen-intent', 'data-t': `screen:${screen.id}:intent` }),
           el('p', { class: 'author-note', 'data-note': screen.id, hidden: true }),
         );
@@ -381,10 +492,16 @@
         for (const state of screen.states || []) {
           const dev = deviceOf(screen.id, state.id);
           const other = !sameDevice(dev, defaultDevice());
+          let rm = null;
+          if (!READ_ONLY) {
+            rm = el('button', { class: 'icon-btn small state-remove', type: 'button', 'aria-pressed': 'false', 'aria-label': 'Flag this state for removal', 'data-screen': screen.id, 'data-state': state.id });
+            rm.innerHTML = TRASH;
+            rm.addEventListener('click', () => flagState(screen.id, state.id));
+          }
           const cap = el(
             'div',
             { class: 'caption' },
-            el('p', { class: 'caption-title', 'data-t': `state:${screen.id}:${state.id}:title` }),
+            el('div', { class: 'caption-row' }, el('p', { class: 'caption-title', 'data-t': `state:${screen.id}:${state.id}:title` }), rm),
             other ? el('p', { class: 'caption-device', title: 'Designed for this device (the project default is ' + deviceText(defaultDevice()) + ')' }, deviceIcon(dev), deviceText(dev)) : null,
             el('p', { class: 'caption-intent', 'data-t': `state:${screen.id}:${state.id}:intent` }),
           );
@@ -401,6 +518,7 @@
     paintBoardNotes();
     paintCounts();
     paintWorking();
+    paintRemoval();
     $('#empty').hidden = allStates().length > 0 || S.board.flows.length > 0;
     renderSide();
     spy();
@@ -774,6 +892,7 @@
     paintPanelNotes(true);
     renderMarks();
     paintCounts();
+    paintRemoval();
   }
 
   function paintPanelNotes(force) {
@@ -841,7 +960,11 @@
       if (!node || node === doc.body || node === doc.documentElement) return null;
       const r = node.getBoundingClientRect();
       const text = (node.innerText || node.textContent || node.getAttribute('aria-label') || node.getAttribute('alt') || '').replace(/\s+/g, ' ').trim().slice(0, 120);
-      return { selector: selectorFor(node), text, rect: [r1(r.left + win.scrollX), r1(r.top + win.scrollY), r1(r.width), r1(r.height)] };
+      const t = { selector: selectorFor(node), text, rect: [r1(r.left + win.scrollX), r1(r.top + win.scrollY), r1(r.width), r1(r.height)] };
+      // On a shared component (lib/components.mjs): the worker changes it in the library, for every screen.
+      const comp = node.closest('[data-component]')?.getAttribute('data-component');
+      if (comp) t.component = comp;
+      return t;
     } catch {
       return null;
     }
@@ -943,11 +1066,11 @@
   function markItem(m) {
     const status = m.status || 'open';
     const chip = { open: 'Open', sent: 'With Claude', done: 'Done' }[status];
-    const li = el('li', { class: `mark ${status}${S.hot === m.id ? ' hot' : ''}`, 'data-id': m.id });
+    const li = el('li', { class: `mark ${status}${m.shape === 'remove' ? ' remove' : ''}${S.hot === m.id ? ' hot' : ''}`, 'data-id': m.id });
     const head = el(
       'div',
       { class: 'm-head' },
-      el('span', { text: SHAPES[m.shape] || 'Mark' }),
+      el('span', { text: m.shape === 'remove' && m.whole ? 'Remove screen' : SHAPES[m.shape] || 'Mark' }),
       el('span', { class: `chip ${status}`, text: chip }),
       m.target?.text ? el('span', { class: 'm-target', title: m.target.selector, text: `“${m.target.text}”` }) : null,
     );
@@ -957,7 +1080,7 @@
         : el('span');
     if (del.tagName === 'BUTTON') {
       // A trash can, not an ×: × closes things (the full-screen marks panel has one).
-      del.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M7 7v3.5M9 7v3.5"/></svg>';
+      del.innerHTML = TRASH;
       del.addEventListener('click', (e) => {
         e.stopPropagation();
         deleteMark(m.id);
@@ -997,7 +1120,7 @@
     else {
       // Bring the mark into view in the mock.
       const m = marksOf(S.focus.screen, S.focus.state).find((x) => x.id === id);
-      if (m && m.shape !== 'note' && stage) {
+      if (m && m.shape !== 'note' && m.shape !== 'remove' && stage) {
         const [, ay] = anchorOf(m);
         try {
           const win = stage.iframe.contentWindow;
@@ -1015,31 +1138,16 @@
     if (S.hot === id) S.hot = null;
     save();
     renderMarks();
+    paintRemoval();
   }
 
   function addMark(fields) {
     const { screen, state } = S.focus;
-    const st = ensureState(screen, state);
-    const m = {
-      id: 'm_' + Math.random().toString(36).slice(2, 8),
-      n: nextN(screen, state),
-      shape: fields.shape,
-      x: r1(fields.x || 0),
-      y: r1(fields.y || 0),
-      w: r1(fields.w || 0),
-      h: r1(fields.h || 0),
-      points: (fields.points || []).map(([a, b]) => [r1(a), r1(b)]),
-      text: '',
-      target: null,
-      status: 'open',
-      job: null,
-      createdAt: new Date().toISOString(),
-    };
+    const m = newMark(screen, state, fields);
     if (m.shape !== 'note') {
       const [ax, ay] = anchorOf(m);
       m.target = targetAt(ax, ay);
     }
-    st.marks.push(m);
     S.hot = m.id;
     if (S.full) S.fsNote = true; // write its note now; it folds away when done
     save();
@@ -1283,6 +1391,18 @@
       } else if (ev.type === 'file') {
         if (ev.path === 'board.json' || ev.path === 'project.json') refresh();
         else if (ev.path.startsWith('assets/') || ev.path === 'theme.css') [...frames].forEach(reloadFrame);
+        else if (ev.path.startsWith('components/')) {
+          // A shared component changed: every state that shows it (or was missing it) reloads.
+          const name = CSS.escape(ev.path.slice(11).replace(/\.html$/, ''));
+          for (const f of [...frames]) {
+            let uses = true;
+            try {
+              const d = f.iframe.contentDocument;
+              if (d?.body) uses = !!d.querySelector(`[data-component="${name}"], [data-component-missing="${name}"]`);
+            } catch {}
+            if (uses) reloadFrame(f);
+          }
+        }
         else for (const f of [...frames]) if (f.file === ev.path) reloadFrame(f);
       }
     };
@@ -1488,7 +1608,7 @@
     if (!sc) return;
     spyHold = Date.now() + 800;
     setCurrent(id, true);
-    board().scrollTo({ top: Math.max(0, sec.offsetTop - 8), left: Math.max(0, sc.offsetLeft - 32), behavior: 'smooth' });
+    board().scrollTo({ top: Math.max(0, (sc === sec.querySelector('.screen') ? sec.offsetTop : sc.offsetTop) - 8), left: 0, behavior: 'smooth' });
     sc.classList.remove('flash');
     void sc.offsetWidth;
     sc.classList.add('flash');
@@ -1757,6 +1877,8 @@
     // focus view
     $$('#rail button[data-tool]').forEach((b) => b.addEventListener('click', () => setTool(S.tool === b.dataset.tool && b.dataset.tool !== 'select' ? 'select' : b.dataset.tool)));
     $('#add-note').addEventListener('click', () => setTool('note'));
+    $('#flag-state').addEventListener('click', () => S.focus && flagState(S.focus.screen, S.focus.state));
+    $('#flag-screen').addEventListener('click', () => S.focus && flagScreen(S.focus.screen));
     $('#stage-fit').addEventListener('click', () => setStageZoom('fit'));
     $('#stage-100').addEventListener('click', () => setStageZoom(1));
     $('#stage-in').addEventListener('click', () => setStageZoom('in'));

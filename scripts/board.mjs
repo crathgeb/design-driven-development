@@ -4,6 +4,7 @@
 // a time; otherwise the file is edited under a lock with an atomic write.
 //
 //   node board.mjs <project> show [--json]
+//   node board.mjs <project> components [--json]   the component library: each component, its file, and the states that use it
 //   node board.mjs <project> add-flow   --id <flow> --title "…" [--intent "…"] [--index N]
 //   node board.mjs <project> add-screen --flow <flow> --id <screen> --title "…" [--intent "…"] [--device D] [--index N]
 //   node board.mjs <project> add-state  --screen <screen> --id <state> --title "…" [--intent "…"] [--device D] [--file mocks/x.html] [--index N]
@@ -21,10 +22,11 @@
 
 import { parseArgs } from 'node:util';
 import { call, findServer } from '../lib/client.mjs';
+import { listComponents } from '../lib/components.mjs';
 import { isInherit, parseDevice } from '../lib/devices.mjs';
 import { applyBoardOp, BOARD_OPS, describeBoard, loadBoard, loadProject, logEvent, resolveProject, saveBoard, withFileLock } from '../lib/project.mjs';
 
-const USAGE = `usage: node board.mjs <project> <show|${BOARD_OPS.join('|')}> [--id ID] [--title T] [--intent I] [--flow F] [--screen S] [--state S] [--device D] [--file F] [--index N] [--to-flow F]`;
+const USAGE = `usage: node board.mjs <project> <show|components|${BOARD_OPS.join('|')}> [--id ID] [--title T] [--intent I] [--flow F] [--screen S] [--state S] [--device D] [--file F] [--index N] [--to-flow F]`;
 
 function fail(msg, code = 1) {
   console.error(`board: ${msg}`);
@@ -63,6 +65,18 @@ try {
 if (opName === 'show') {
   const board = loadBoard(dir);
   console.log(o.json ? JSON.stringify(board, null, 2) : describeBoard(board, null, loadProject(dir)));
+  process.exit(0);
+}
+if (opName === 'components') {
+  const comps = listComponents(dir, loadBoard(dir));
+  if (o.json) console.log(JSON.stringify(comps, null, 2));
+  else if (!comps.length) console.log(`no components yet: write ${dir}/components/<name>.html and use it in a mock as <ddd-component name="<name>"></ddd-component>`);
+  else
+    for (const c of comps) {
+      console.log(`component ${c.name}: ${c.file}${c.summary ? ` — ${c.summary}` : ''}`);
+      if (c.uses.length) console.log(`  includes ${c.uses.join(', ')}`);
+      console.log(`  used by ${c.states.length ? c.states.map((s) => `${s.screen}/${s.state}`).join(', ') : 'no state yet'}`);
+    }
   process.exit(0);
 }
 if (!BOARD_OPS.includes(opName)) fail(`unknown op ${opName}\n${USAGE}`, 2);

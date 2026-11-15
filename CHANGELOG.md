@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 (2026-11-15): components, a vertical board, removal flags
+
+- **A component library.** Mocks are composed from shared components, `components/<name>.html` in the project, included with `<ddd-component name="…" …>`. The server (and export) put them in place before the page loads; attributes adapt each use (`{{attr}}`, `{{attr|default}}`, `{{attr=value:text}}`, `{{children}}`), components nest, and a missing one shows as a red box. The skill writes the library before the screens, with a **Component library** flow on the board to see and mark each component. A mark on a component is tagged with it; its job's pack says to fix the component, not the mock, and the job holds every screen that uses it. Packs list the library and who uses what; `board.mjs <project> components` prints it; a component change reloads the frames that show it. `ddd.mjs init` creates `components/`.
+- **The board scrolls down, not sideways.** A flow's screens stack one under another (a screen's states still run left to right), flow titles are larger, and a screen's title stays in view while its states scroll.
+- **Ask about one screen** from the board: each screen has "Ask about this screen…", beside each flow's "Ask about this flow…".
+- **Flag for removal.** A trash button on a state (and **Remove screen** on a screen, and both in the focus view's panel) flags what you don't need: the frame is striped "Flagged for removal" until you send, and the worker removes it from the board and deletes its files. Press again to take the flag back. It's a mark with shape `remove`.
+
 ## 0.4.1 (2026-11-10): the full-screen marks panel
 
 - **Full screen:** the single note card is now a panel of every mark on the state, beside the toolbar: write, edit or delete each note before sending. It no longer stays open: it folds into the toolbar when you're done (Enter, its ×, Esc, or clicking elsewhere), and the toolbar's note button, with the count of marks on the state, shows it again.
