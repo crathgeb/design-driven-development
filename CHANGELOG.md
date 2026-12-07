@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A seventh board tab loads.** Every open board tab held its live-update stream for good, and a browser allows six HTTP/1.1 connections per host, so with six tabs open the next one never loaded. A tab hidden for 10 seconds now gives its stream back and reopens it when shown, catching up on the board and reloading its mocks (#1).
+
 ## 0.5.0 (2026-11-15): components, a vertical board, removal flags
 
 - **A component library.** Mocks are composed from shared components, `components/<name>.html` in the project, included with `<ddd-component name="…" …>`. The server (and export) put them in place before the page loads; attributes adapt each use (`{{attr}}`, `{{attr|default}}`, `{{attr=value:text}}`, `{{children}}`), components nest, and a missing one shows as a red box. The skill writes the library before the screens, with a **Component library** flow on the board to see and mark each component. A mark on a component is tagged with it; its job's pack says to fix the component, not the mock, and the job holds every screen that uses it. Packs list the library and who uses what; `board.mjs <project> components` prints it; a component change reloads the frames that show it. `ddd.mjs init` creates `components/`.

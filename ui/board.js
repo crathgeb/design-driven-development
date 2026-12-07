@@ -397,7 +397,7 @@
     if (rec.cap) rec.cap.style.width = `${Math.max(dev.width * z, 150)}px`;
   }
 
-  function reloadFrame(rec) {
+  function reloadFrame(rec, { quiet = false } = {}) {
     const { iframe, el: p } = rec;
     let sx = 0, sy = 0;
     try {
@@ -410,6 +410,7 @@
         try {
           iframe.contentWindow.scrollTo(sx, sy);
         } catch {}
+        if (quiet) return;
         p.classList.add('flash');
         setTimeout(() => p.classList.remove('flash'), 900);
       },
@@ -1368,9 +1369,44 @@
 
   // ---------- live updates ----------
 
+  // A browser allows six HTTP/1.1 connections per host, and every open stream holds one, so a seventh
+  // board tab would never load. A tab hidden for a while gives its stream back and opens a new one
+  // when it is shown again, catching up on what it missed.
+  const HIDDEN_GRACE_MS = 10_000;
+  let es = null;
+  let hiddenTimer = null;
+  let missed = false; // the stream was closed, so file events may have gone by unseen
+
   function connect() {
     if (READ_ONLY) return;
-    const es = new EventSource('api/stream');
+    addEventListener('visibilitychange', onVisibility);
+    openStream();
+    onVisibility();
+  }
+
+  function onVisibility() {
+    clearTimeout(hiddenTimer);
+    hiddenTimer = null;
+    if (document.hidden) {
+      if (es) hiddenTimer = setTimeout(closeStream, HIDDEN_GRACE_MS);
+    } else if (!es) openStream();
+  }
+
+  function closeStream() {
+    hiddenTimer = null;
+    es?.close();
+    es = null;
+    missed = true;
+  }
+
+  function openStream() {
+    es = new EventSource('api/stream');
+    es.onopen = () => {
+      if (!missed) return;
+      missed = false;
+      // The board catches up through refresh() on hello; mocks changed while away reload too.
+      for (const f of [...frames]) reloadFrame(f, { quiet: true });
+    };
     es.onmessage = (e) => {
       let ev;
       try {
